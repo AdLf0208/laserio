@@ -8,18 +8,22 @@ count**, that the grid was **consumed**, and that a pattern the recipe does not
 declare crafts nothing (the control: the grid is live, so an empty result is the
 recipe's answer).
 
-The four shaped recipes (`data/laserio/recipe/`), in dependency order:
+The seven shaped recipes (`data/laserio/recipe/`), in dependency order:
 
 1. `logic_chip_raw.json`  "rgr" / "cqc" / "rgr"  -> 4 x `laserio:logic_chip_raw`
 2. `laser_connector.json` " g " / "rbr" / "iii"  -> 1 x `laserio:laser_connector`
 3. `laser_node.json`      "igi" / "gbg" / "igi"  -> 1 x `laserio:laser_node`
 4. `card_item.json`       "rlr" / "qpq" / "ggg"  -> 1 x `laserio:card_item`
+5. `laser_wrench.json`    "i i" / " b " / " i "  -> 1 x `laserio:laser_wrench`
+6. `laser_connector_advanced.json` "ede" / "rbr" / "iii" -> 1 x `laserio:laser_connector_advanced`
+7. `overclocker_node.json` " g " / "rpr" / "ggg" -> 1 x `laserio:overclocker_node`
 
 The keys are the mod's `c:` tags (`c:nuggets/gold`, `c:gems/lapis`,
 `c:gems/quartz`, `c:dusts/redstone`, `c:ingots/iron`, `c:glass_blocks`,
-`c:glass_panes`), which Horizon does not provide — the port declares them in
-`data/c/tags/item/` so the recipes can match at all. The smelting recipe
-(`logic_chip.json`, 100 ticks) is checked by the caller in a furnace.
+`c:glass_panes`, `c:gems/diamond`, `c:ender_pearls`, `c:ingots/gold`), which
+Horizon does not provide - the port declares them in `data/c/tags/item/` so the
+recipes can match at all. The smelting recipe (`logic_chip.json`, 100 ticks) is
+checked by the caller in a furnace.
 
 The table is replaced before every case, so an untaken result cannot leak into
 the next grid. Exits 1 with the observed result on the first mismatch.
@@ -118,6 +122,66 @@ CASES = [
             "minecraft:gold_nugget",
         ],
     },
+    {
+        "label": "laser_wrench.json: 3 iron + 1 chip",
+        "items": [
+            ("minecraft:iron_ingot", 3),
+            ("laserio:logic_chip", 1),
+        ],
+        "place": [
+            ("minecraft:iron_ingot", ["100", "102", "107"]),
+            ("laserio:logic_chip", ["104"]),
+        ],
+        "want": ("laserio:laser_wrench", 1),
+        "consume": [
+            "minecraft:iron_ingot",
+            "laserio:logic_chip",
+        ],
+    },
+    {
+        "label": "laser_connector_advanced.json: 2 ender pearls + 1 diamond + 1 connector + 2 redstone + 3 gold",
+        "items": [
+            ("minecraft:ender_pearl", 2),
+            ("minecraft:diamond", 1),
+            ("laserio:laser_connector", 1),
+            ("minecraft:redstone", 2),
+            ("minecraft:gold_ingot", 3),
+        ],
+        "place": [
+            ("minecraft:ender_pearl", ["100", "102"]),
+            ("minecraft:diamond", ["101"]),
+            ("minecraft:redstone", ["103", "105"]),
+            ("laserio:laser_connector", ["104"]),
+            ("minecraft:gold_ingot", ["106", "107", "108"]),
+        ],
+        "want": ("laserio:laser_connector_advanced", 1),
+        "consume": [
+            "minecraft:ender_pearl",
+            "minecraft:diamond",
+            "laserio:laser_connector",
+            "minecraft:redstone",
+            "minecraft:gold_ingot",
+        ],
+    },
+    {
+        "label": "overclocker_node.json: 4 diamonds + 2 redstone + 1 chip",
+        "items": [
+            ("minecraft:diamond", 4),
+            ("minecraft:redstone", 2),
+            ("laserio:logic_chip", 1),
+        ],
+        "place": [
+            ("minecraft:diamond", ["101", "106", "107", "108"]),
+            ("minecraft:redstone", ["103", "105"]),
+            ("laserio:logic_chip", ["104"]),
+        ],
+        "want": ("laserio:overclocker_node", 1),
+        "consume": [
+            "minecraft:diamond",
+            "minecraft:redstone",
+            "laserio:logic_chip",
+        ],
+    },
 ]
 
 
@@ -202,6 +266,7 @@ def main():
         return run("inventory").get("counts", {})
 
     failures = []
+    crafted = []
 
     def expect(case):
         setup(case["items"])
@@ -213,6 +278,7 @@ def main():
         if not got or got.get("item") != want_item or got.get("count") != want_count:
             failures.append(f"{case['label']}: expected {want_count} {want_item}, got {got}")
             return
+        crafted.append(f"{want_count} {want_item}")
         run("click-slot", "200", "shift")
         wait(3)
         run("close")
@@ -268,10 +334,10 @@ def main():
             print(f"FAIL: {failure}", file=sys.stderr)
         raise SystemExit(1)
     print(
-        "recipe PASS: the four carried shaped recipes craft their declared results "
-        "(4 logic_chip_raw, 1 laser_connector, 1 laser_node, 1 card_item) and consume "
-        "their ingredients, from the c: tags the port declares, and the same "
-        "ingredients in a pattern no recipe declares craft nothing"
+        f"recipe PASS: the {len(crafted)} carried shaped recipes craft their declared "
+        f"results ({', '.join(crafted)}) and consume their ingredients, from the c: "
+        "tags the port declares, and the same ingredients in a pattern no recipe "
+        "declares craft nothing"
     )
 
 

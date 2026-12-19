@@ -1,12 +1,16 @@
 id = "laserio"
 name = "LaserIO"
-version = "0.2.2"
-description = """A port of LaserIO for Horizon: a laser node keeps one item card per side, an extract card
+version = "0.2.26"
+description = """A port of LaserIO for Horizon: a laser node keeps up to nine item cards per side (a node overclocker lets more of them operate per tick), an extract card
 moves up to its amount out of the inventory on its side every 20 ticks, and channels route it — it
-reaches only the insert cards on its own channel, while a laser connector relays for every channel;
-a channel no destination serves extracts nothing. The node, the connector, the item card, their
+reaches only the insert cards on its own channel, while a laser connector relays for every channel and a laser wrench pairs two connectors within eight blocks so their runs form one network;
+an advanced connector pairs with another one at any distance and across levels (its link saves the partner's dimension), a channel no destination serves extracts nothing, an rs-input card folds the external redstone strength on its side into its channel, a basic/mod/tag/NBT filter list on a card takes
+the union of its entries' matching stacks (or, in deny mode, everything but them) while a sensor card's and-mode needs every entry, an insert card's count cap stops inserting at its cap, and a stock card
+keeps the inventory on its side at its stock level, pulling only what is missing, a sensor card publishes its channel at full strength while its filter matches the sensed inventory, an rsout card emits that strength on its side — strongly, if its strong flag is on, so the signal carries through the solid block beside it — and a card's redstone gate (off/low/high) holds it while the channel is in the wrong state. The node, the connectors, the item card, their
 models, textures, recipes and loot travel in this one package beside the code, so a single .hmod
-installs both halves."""
+installs both halves. The connectors' beam draws between paired connectors in the mod's red,
+brighter while the wrench is held, a pending wrench selection is rimmed on its block, and flow
+particles walk the beam."""
 authors = ["Direwolf20", "ErrorMikey", "AdLf0208"]
 # A native mod: Rust in src/, compiled by the launcher against the game build [native] pins,
 # beside data/ and assets/. The id is the resource namespace and the only identity: Cargo's
@@ -16,11 +20,11 @@ api = "0.2"
 # integrated server, which belongs to the client installation.
 side = "both"
 # The one shared value every manifest carries ("May add blocks, items, mob effects and entity
-# types"); this mod does add two blocks, four items and a block entity type, and the manifest's
-# shape is not negotiable.
+# types"); this mod does add two blocks, five items and two block entity types, and the
+# manifest's shape is not negotiable.
 capabilities = ["registries"]
 
 [native]
 game = "26.3"
-horizon = "0a875da91dbb0fdcb7ba8c42c11341aa229af51a"
+horizon = "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
 mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
