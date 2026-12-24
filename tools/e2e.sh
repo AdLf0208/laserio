@@ -391,6 +391,7 @@ SELFTEST=${SELFTEST:-0}
 SELFTEST_FILTERS=${SELFTEST_FILTERS:-0}
 SELFTEST_COUNTCAP=${SELFTEST_COUNTCAP:-0}
 SELFTEST_STOCK=${SELFTEST_STOCK:-0}
+SELFTEST_STOCKFILTERCOUNT=${SELFTEST_STOCKFILTERCOUNT:-0}
 SELFTEST_SENSOR=${SELFTEST_SENSOR:-0}
 SELFTEST_RSINPUT=${SELFTEST_RSINPUT:-0}
 SELFTEST_STRONG=${SELFTEST_STRONG:-0}
@@ -440,6 +441,7 @@ case "$SELFTEST" in
     insertfilterlist) SELFTEST_INSERTFILTERLIST=1 ;;
     insertfiltercount) SELFTEST_INSERTFILTERCOUNT=1 ;;
     extractfiltercount) SELFTEST_EXTRACTFILTERCOUNT=1 ;;
+    stockfiltercount) SELFTEST_STOCKFILTERCOUNT=1 ;;
 esac
 KEEP=${KEEP:-0}
 WORLD=LaserIOE2E
@@ -1222,6 +1224,69 @@ else
         || fail "the target grew past its stock level of 20 dirt: $(count 82 100 -1 minecraft:dirt)"
     [ "$(count 80 100 0 minecraft:dirt)" = 18 ] \
         || fail "the source did not keep the rest exact: source dirt $(count 80 100 0 minecraft:dirt), expected 18 (20 primed, 2 pulled)"
+fi
+
+echo "== SFCOUNT: a stock card's level comes from its count filter entry =="
+# The S rig, rebuilt: source chest (80) - node (81, west EXTRACT) - node (82,
+# north STOCK) - target chest (82,100,-1). Upstream's stocker
+# (LaserNodeBE.java:1372) reads getFilterAmt of the card's count filter as the
+# level to keep, so `count:minecraft:dirt:20` with no explicit /laserio stock
+# pulls only the 2 missing dirt and leaves 18 in the source.
+tp_to 81.5 100 3.5
+sfc_reset() { # sfc_reset X Y Z: a fresh chest there (drops cleared)
+    ctl command "execute in minecraft:the_end run setblock $1 $2 $3 minecraft:chest destroy" >/dev/null
+    ctl command "execute in minecraft:the_end run kill @e[type=item]" >/dev/null
+    ctl wait 4
+}
+sfc_reset 80 100 0
+sfc_reset 82 100 -1
+ctl wait 6
+# Both cards already exist from phase S: setting them again would add a
+# second card and change the topology of the stock path.
+say "laserio mode 81 100 0 west insert"
+say "laserio filterlist 81 100 0 west none"
+say "laserio stock 82 100 0 north -1"
+say "laserio filterlist 82 100 0 north count:minecraft:dirt:20"
+ctl wait 3 >/dev/null
+expect_info 82 100 0 "north stock channel 0"
+expect_info 82 100 0 "north filter count:minecraft:dirt:20"
+ctl container 80 100 0 minecraft:dirt 20 >/dev/null
+ctl container 82 100 -1 minecraft:dirt 18 >/dev/null
+ctl wait 4
+echo "  before: source dirt $(count 80 100 0 minecraft:dirt), target dirt (preload) $(count 82 100 -1 minecraft:dirt)"
+[ "$(count 82 100 -1 minecraft:dirt)" = 18 ] || fail "the SFCOUNT target was not pre-loaded with 18 dirt"
+[ "$(count 80 100 0 minecraft:dirt)" = 20 ] || fail "the SFCOUNT source was not primed with 20 dirt"
+ctl wait 60 >/dev/null
+for _ in $(seq 1 30); do
+    [ "$(count 82 100 -1 minecraft:dirt)" = 20 ] && break
+    sleep 0.5
+done
+echo "  target container: $(ctl container 82 100 -1)"
+echo "  after count 20 (no explicit stock level): source dirt $(count 80 100 0 minecraft:dirt), target dirt $(count 82 100 -1 minecraft:dirt)"
+if [ "$SELFTEST_STOCKFILTERCOUNT" = 1 ]; then
+    # The inversion: assert the target stayed at its pre-load 18 (as if the
+    # count filter supplied no level at all). The working composition pulls 2
+    # to reach exactly 20, so this assertion fails EXIT:1 naming the target.
+    [ "$(count 82 100 -1 minecraft:dirt)" = 18 ] \
+        || fail "SELFTEST_STOCKFILTERCOUNT: target is $(count 82 100 -1 minecraft:dirt) dirt, not the asserted pre-load 18 (source dirt $(count 80 100 0 minecraft:dirt)), so the stock count-filter check is alive (selftest: must fail)"
+    echo "SELFTEST_STOCKFILTERCOUNT: target stayed at 18 (selftest: must fail)"
+else
+    [ "$(count 82 100 -1 minecraft:dirt)" = 20 ] \
+        || fail "the count-filter stock card did not fill the target to exactly 20 dirt: target $(count 82 100 -1 minecraft:dirt), source $(count 80 100 0 minecraft:dirt)"
+    ctl wait 60 >/dev/null
+    echo "  after 120+ ticks: source dirt $(count 80 100 0 minecraft:dirt), target dirt $(count 82 100 -1 minecraft:dirt)"
+    [ "$(count 82 100 -1 minecraft:dirt)" = 20 ] \
+        || fail "the target grew past the count-filter level of 20 dirt: $(count 82 100 -1 minecraft:dirt)"
+    [ "$(count 80 100 0 minecraft:dirt)" = 18 ] \
+        || fail "the source did not keep the rest exact: source dirt $(count 80 100 0 minecraft:dirt), expected 18 (20 primed, 2 pulled)"
+    if [ -n "${SHOT_DIR:-}" ]; then
+        echo "  looking at the stock node for the frame"
+        shot_look 82 100 0
+        ctl wait 2 >/dev/null
+        mkdir -p "$SHOT_DIR"
+        ctl screenshot "$SHOT_DIR/laserio-stockfiltercount.png" >/dev/null || fail "the SFCOUNT screenshot failed"
+        echo "  screenshot: $SHOT_DIR/laserio-stockfiltercount.png"
+    fi
 fi
 
 echo "== T: a sensor publishes its channel, an rsout card emits it, a high gate follows it =="

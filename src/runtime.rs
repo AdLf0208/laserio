@@ -777,6 +777,15 @@ pub fn stock_want(level: u32, already: u32, per_op: u32) -> u32 {
     per_op.min(level.saturating_sub(already))
 }
 
+/// The level a stock card keeps for `item_id`: upstream's stocker
+/// (`LaserNodeBE.java:1372`) reads `getFilterAmt` of the card's count filter
+/// as the stock level. An explicit `/laserio stock` level still wins when set;
+/// otherwise the matching count entry supplies it. None means no level, so
+/// the card pulls nothing.
+pub fn stock_level(explicit: Option<u32>, filter: &SideFilter, item_id: &str) -> Option<u32> {
+    explicit.or_else(|| filter.count_amt(item_id))
+}
+
 /// One card's own settings: its filter list (with the allow/deny mode and the
 /// sensor and-mode), its insert count cap, its stock level, its sensor count
 /// threshold and its card-overclocker count. Upstream keeps every one of them
@@ -2819,6 +2828,44 @@ mod tests {
         // The SELFTEST edge: a level below the pre-load pulls nothing.
         assert_eq!(stock_want(10, 18, 4), 0, "level below the pre-load");
         assert_eq!(stock_want(0, 0, 4), 0, "a zero level pulls nothing");
+    }
+
+    #[test]
+    fn a_count_entry_supplies_the_stock_level_without_an_explicit_level() {
+        // Upstream LaserNodeBE.java:1372 (stocker) reads getFilterAmt of the
+        // card's count filter as the level to keep. An explicit /laserio stock
+        // level wins when set; otherwise the matching count entry gives it.
+        let filter = SideFilter::new(
+            ItemFilter::Count {
+                item: "minecraft:dirt".to_string(),
+                count: 20,
+            },
+            FilterMode::Allow,
+        );
+        assert_eq!(
+            stock_level(None, &filter, "minecraft:dirt"),
+            Some(20),
+            "the count entry is the stock level"
+        );
+        assert_eq!(
+            stock_level(Some(10), &filter, "minecraft:dirt"),
+            Some(10),
+            "an explicit level takes precedence"
+        );
+        assert_eq!(
+            stock_level(None, &filter, "minecraft:stone"),
+            None,
+            "an unrelated item has no count entry"
+        );
+        let basic = SideFilter::new(
+            ItemFilter::Item("minecraft:dirt".to_string()),
+            FilterMode::Allow,
+        );
+        assert_eq!(
+            stock_level(None, &basic, "minecraft:dirt"),
+            None,
+            "a basic entry carries no amount"
+        );
     }
 
     #[test]

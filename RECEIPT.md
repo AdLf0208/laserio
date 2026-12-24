@@ -1,11 +1,11 @@
-# Package receipt — laserio 0.2.35
+# Package receipt — laserio 0.2.36
 
 | field | value |
 |---|---|
-| version | `0.2.35` |
+| version | `0.2.36` |
 | file | `laserio.hmod` |
-| bytes | 139,840 |
-| sha256 | `3879535f3c5627dd03927e0e989b046d226f3371121df063181c6a35b61a5e76` |
+| bytes | 140,266 |
+| sha256 | `895d92d70bcd7e635955507c1552c1f7dbf2383121367f0b39c96bacec889cba` |
 | source | this tag — the tree here is the source that produced the archive |
 | game | 26.3 |
 | horizon | `ee172b7b26ebc080a62d0914363e5e3c4de68c84` |

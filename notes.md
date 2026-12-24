@@ -351,7 +351,7 @@ from the 1.21.1 data, so the repair stays here.
 | filters basic/mod/tag (insert side) | **tested** — basic: J (dirt filter admits dirt only); mod/tag/deny: IFM (insert mod:minecraft admitted the dirt and refused the laserio chips; tag:c:stone admitted only the tag's stone with dirt and chips staying in the source; deny on the tag refused the stone while a non-member chip stack passed) + SELFTEST_INSERTFILTERMODE inversion |
 | filters count cap (inserter side) | **tested** — J (preload 18 + cap 20 → exactly 20, source keeps 18) + SELFTEST_COUNTCAP inversion; pure `capped_insert`/`clamp_cap` unit tests |
 | filters NBT component | **tested** — K (custom_name-carrying dirt moves, plain stone stays) + `ItemFilter::Nbt` unit tests |
-| stock behaviours / stocker | **tested** — S (preload 18 + level 20 → exactly 20, source keeps 18) + SELFTEST_STOCK inversion; pure `stock_want`/saved-encoding unit tests |
+| stock behaviours / stocker | **tested** — S (preload 18 + level 20 → exactly 20, source keeps 18) + SELFTEST_STOCK inversion; SFCOUNT (0.2.36: `count:minecraft:dirt:20` with no `/laserio stock` → target 20, source 18) + SELFTEST_STOCKFILTERCOUNT inversion; pure `stock_want`/`stock_level`/saved-encoding unit tests |
 | sensor mode (filter presence -> channel strength 15) | **tested** — T (lamp lit only while sensed dirt present, readout strength 15/0) + SELFTEST_SENSOR inversion |
 | sensor count-filter threshold (at least / exactly) | **tested** — W (dark at 5 sensed, lit at 10, dark above 10 under exact, lit again at-least) + SELFTEST_COUNTFILTER inversion; pure `CountFilter` match + saved-int tests |
 | redstone output (rsout emits the channel strength) | **tested** — T (lamp `lit=true` at strength 15, `lit=false` at 0) |
@@ -4709,3 +4709,108 @@ keeps 18, asserted in both chests, with a `SELFTEST_STOCKFILTERCOUNT` run assert
 the target stayed at its pre-load 18 and failing `EXIT:1` naming it. The sensor
 threshold from a count entry (`LaserNodeBE.java:759-779`) follows the same entry; the
 energy rows stay `blocked(no ENERGY-capable source/sink block in upstream jar)`.
+
+## Stock count-filter slice — the stock level from a count entry (0.2.36, 2026-12-25)
+
+Campaign pin **Horizon `ee172b7b26ebc080a62d0914363e5e3c4de68c84`** + mixins
+`4b21053b491513f3991272cca1898e39889de06c`, launcher 0.2.123, game 26.4.1.
+Port `laserio`, class **content**, tier **machines**, licence MIT rank 0, status
+`ported`. Manifest already at `ee172b7`/26.4.1 at the gate, so no re-cut.
+
+**Changelog 0.2.36:** a stock card now takes its keep-at level from a count
+filter entry when no explicit `/laserio stock` level was set — upstream
+`LaserNodeBE.java:1372` reads `getFilterAmt` of the stocker's count filter.
+`runtime::stock_level(explicit, filter, item_id) = explicit.or_else(|| filter.count_amt(item_id))`
+is called in `laser::run_stock_card` after `first_item`, feeding the landed
+`stock_want` / `first_item` stock path; an explicit level still wins.
+Registry `main` newest `laserio` record at the gate was 0.2.35 (sha256
+`3879535f3c5627dd03927e0e989b046d226f3371121df063181c6a35b61a5e76`, owners
+`["AdLf0208"]`), no open PR for the id, so 0.2.36 was unused at the bump and
+at packaging.
+
+**Gate (first):** `licence-gate.py laserio` exit 0 (`laserio: MIT  status=ported
+-> dispatchable`); `dispatch-gate.py laserio` exit 0 (`registry -> OURS on main
+(status=ported): publish an Update, never an Add`); `precheck-mod.py laserio`
+exit 3 = the expected owned-entry continuation answer. Delivered package at
+the gate: 0.2.35, 139,840 B, sha256 `3879535f...`.
+
+**Upstream cites (from the jar/source record in `FINDINGS.md` and the landed
+0.2.33 cites):** `LaserNodeBE.java:1372` stocker `getFilterAmt` on the count
+entry; `BaseCardCache.java:111-128` `getFilterAmt` (count entry → its amount);
+`LaserNodeBE.findItemStackForStocker` `min(level - already, extractAmt)`.
+**Pin surface:** `SideFilter::count_amt` and `stock_want` already shipped; the
+composition is one pure function plus its call in `run_stock_card`. Nothing
+blocked for the landed subset.
+
+**Per-part verdicts:**
+
+| Part | Verdict |
+|---|---|
+| stock level from a count entry (`LaserNodeBE.java:1372`) | **landed + proven in game** — SFCOUNT: target dirt 20, source dirt 18, readout `north filter count:minecraft:dirt:20` with no `/laserio stock`; pure `stock_level` unit test |
+| `SELFTEST_STOCKFILTERCOUNT` inversion | **tested** — inverted leg failed `EXIT:1` naming the target at 20 vs the asserted pre-load 18 |
+| sensor threshold from a count entry (`LaserNodeBE.java:759-779`) | **not ported** — the sensor uses the port-owned `CountFilter` int |
+| energy/fluid/chemical cards | `blocked(no ENERGY-capable source/sink block in upstream jar)` — unchanged |
+
+**TDD (hosted, red first).** Red: run `51667429404` on
+`test/github-actions-laserio` (head `44a91b5`) failed the ladder's unit step
+`EXIT:101` with 4 errors `cannot find function stock_level in this scope`; fmt
+`EXIT:0`, 91 baseline tests intact in the bytes; the e2e job was skipped by
+`needs: ladder`. Green: **92 unit tests passed** (91 baseline + 1 new:
+`a_count_entry_supplies_the_stock_level_without_an_explicit_level`), fmt
+`EXIT:0`, clippy `EXIT:0` with 0 warnings.
+
+**Harness fixes at 26.4.1 (measured, product bytes unchanged):** the first
+green ladder run `51668063660` failed SFCOUNT's preload check (target 19, not
+18) because the new phase called `/laserio card` on a side that phase S had
+already populated, adding a second INSERT card; removing the duplicate card
+calls in run `51669903388` then gave `targets none` because the phase had
+flipped node 81 west from INSERT (the S rig's stocker source) to EXTRACT.
+Keeping node 81 west INSERT gave the accepted run `51672103572`.
+
+**Hosted proof (Tier G primary, accepted run `51672103572`, head `17efa6b`):**
+dispatched by hand with `gh workflow run test-pipeline.yml -f
+selftest_name=stockfiltercount` after `gh-slice.sh prepare` with
+`GHSLICE_PREPARE_SKIP_CI=1` (the template's push twin runs the generic
+`SELFTEST=1` leg the family marker rejects). Ladder `EXIT:0` (fmt `EXIT:0`,
+clippy `EXIT:0`, 92 tests, package x2 byte-identical, CHECK/FITS `EXIT:0`).
+Default e2e `PASS` + `EXIT:0`; inverted leg `EXIT:1`. SFCOUNT lines:
+
+```
+  Laser Node at 82,100,0: north stock channel 0, 1 item(s) every 20 ticks
+  Laser Node at 82,100,0: north filter count:minecraft:dirt:20
+  after count 20 (no explicit stock level): source dirt 18, target dirt 20
+  after 120+ ticks: source dirt 18, target dirt 20
+```
+
+Inverted leg in the same run:
+
+```
+FAIL: SELFTEST_STOCKFILTERCOUNT: target is 20 dirt, not the asserted pre-load 18 (source dirt 18), so the stock count-filter check is alive (selftest: must fail)
+EXIT:1
+```
+
+**Package (hosted, deployed by `gh-slice.sh mirror`):** `laserio.hmod`
+**140,266 B**, sha256
+`895d92d70bcd7e635955507c1552c1f7dbf2383121367f0b39c96bacec889cba`, two
+in-runner builds byte-identical (`BUILD_CMP=identical`), `CHECK_EXIT=0`
+(`laserio 0.2.36 (native-mod, format native-1/ee172b7…/4b21053b…, for 26.4.1)`),
+`FITS_EXIT=0` (`ee172b7  made for`), `SHOT_GATE=PASS frames=16`.
+
+Visual: screenshots read-open 16 frame(s), sha256 de740e54d143a55e836d402755d6540a0d6268c73960c859568dcf3dfe415142 c8e68f0352d81af6ef55e5644fe9f90ecdc8b312142393939c1a25f4baf8ad9f 5c0ac73421ce7d48d39061b0ebdb5cfe8cf206a462b0ec718451e0d4d7dc1b05 f487d9d808ba49e679e1bca4e0198fab75abff8d8aca59008225029bb357ee58 f08a7171c0a55d5fd59e3fb35725205be5a6927fcff8b2144d667c46202d8abb 4d5ab803b5be14727f75a77f19ff48faf8f073d8ac3a931b0a3fd45d8633f4a8 a6c6c810681731c6aa76a0358795705f74ed9031dccaa7f656f802d0b883e86c 7d19688b97faa22accbf34531ce536a307c37a27984cef08decf38db56b1f7c7 30005e7eed99a3bb7895234499c09e6d212ff44f88ccb10c0a8621867c830df3 b617d29df9d1e1c465405f82aeb986955f78370dacce975933ed2cd6f42cf0cf ee6c612e0328dda3b98c862c2af91ad4e8251e6bf18a34b634d3666e744a291e b35f14ae1f3fd9bcf8923d90a976ddb1ecd4fb1f9542cad4f13b8e556d4d557f cbbc5bd106353cfe54a3ec902f52c967592ecb639b5c2bbe3bdbdd1d0c35d349 50d065802a02fdb324d6e97f5b5284ad014eac755c05e734c28276cee71f283d c8d452e34ce26777bb16e90ae94513f76d5ec797206ea22617379402f9cb75c6 fd18c1f49b244946b88be0bb0e549b069ded85125ff9d2d028aed379bc871374, verdict recorded, PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04; run=51672103572 dispatched by hand with `gh workflow run -f selftest_name=stockfiltercount` after `gh-slice.sh prepare` with GHSLICE_PREPARE_SKIP_CI=1 because the push twin runs the generic SELFTEST=1 leg the family marker rejects); single backend: no other backend tried
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Next slice
+
+**The count filter's last readout: the sensor threshold from a count entry.**
+Upstream `LaserNodeBE.java:759-779` reads `getFilterAmt` on a sensor card's
+count entry as the threshold (at-least / exact), where the port's sensor uses
+the port-owned `/laserio count` int (`CountFilter`). Compose the threshold from
+the card's `count:<item-id>:<n>` entry against the landed `sensor_strength`
+path and prove it on the W rig: sensed chest with 5 dirt dark, 10 dirt lit under
+`count:minecraft:dirt:10`, 12 dirt dark again under exact mode and lit under
+at-least, with a `SELFTEST_SENSORFILTERCOUNT` run asserting the 10-dirt leg
+stayed dark and failing `EXIT:1` naming it. The energy rows stay
+`blocked(no ENERGY-capable source/sink block in upstream jar)`.

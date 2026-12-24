@@ -42,8 +42,8 @@ use crate::runtime::{
     destination_order, face_named, face_normal, fold_channel, gui_control_at, gui_controls,
     gui_screen, install_overclocker, is_operation_tick, link_click, link_line, menu_click,
     menu_entries, next_card_index, next_gate, next_mode, operation_delay, opposite, output_signal,
-    parse_filter_list, phase_of, rs_enabled, sensor_strength, spend_budget, step, stock_want,
-    toggle_filter,
+    parse_filter_list, phase_of, rs_enabled, sensor_strength, spend_budget, step, stock_level,
+    stock_want, toggle_filter,
 };
 use crate::runtime::{CardSettings, keep_at_count, settings_for_cards};
 use crate::runtime::{DRAG_MODE, QUICK_MOVE_MODE, SWAP_MODE, overclock_swap};
@@ -1528,8 +1528,10 @@ fn run_card(
 /// Upstream requires a filter on the stock card (`stockItems` returns
 /// false with none) and pulls only stacks that filter accepts; an insert
 /// card source likewise judges the stack by its own filter. A stock card
-/// with no level, or no filter, does nothing. Removing an excess above the
-/// level (upstream's regulate flag) is not ported in this slice.
+/// from its own `/laserio stock` level or, when none was set, from the count
+/// entry matching the stocked item (`LaserNodeBE.java:1372`); a card with
+/// neither, or no filter, does nothing. Removing an excess above the level
+/// (upstream's regulate flag) is not ported in this slice.
 fn run_stock_card(
     host: &mut dyn ServerHost,
     tx: &Transaction,
@@ -1540,9 +1542,6 @@ fn run_stock_card(
     settings: &CardSettings,
 ) -> Result<u32, ()> {
     let Pass { lasers, level, .. } = pass;
-    let Some(stock_level) = settings.stock() else {
-        return Ok(0);
-    };
     let filter = settings.filter().clone();
     if !filter.has_rule() {
         return Ok(0);
@@ -1586,11 +1585,14 @@ fn run_stock_card(
             }
         }
         let item_id = resource.as_stack().item().id(&*host);
+        let Some(level_to_keep) = stock_level(settings.stock(), &filter, &item_id) else {
+            continue;
+        };
         let already = already_holding(host, &target, &item_id);
-        let want = stock_want(stock_level, already, remaining);
+        let want = stock_want(level_to_keep, already, remaining);
         if want == 0 {
             // At or above the level: no source needs asking.
-            return Ok(moved);
+            continue;
         }
         let took = source.extract(host, tx, slot, &resource, want);
         if took == 0 {
