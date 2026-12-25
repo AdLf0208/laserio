@@ -60,8 +60,6 @@ pub(crate) const CONNECTOR: &str = "laserio:laser_connector";
 /// carries the partner's dimension, so a pair can span distance and levels
 /// (upstream's `LaserConnectorAdvBE`).
 pub(crate) const ADVANCED: &str = "laserio:laser_connector_advanced";
-/// The item card.
-pub(crate) const CARD: &str = "laserio:card_item";
 /// The laser wrench: pairs two connectors.
 pub(crate) const WRENCH: &str = "laserio:laser_wrench";
 /// The node overclocker item: raises how many of a side's cards operate.
@@ -1753,7 +1751,13 @@ pub(crate) enum Placement {
 /// already holds (upstream's nine slots; the click fills the next free one).
 /// Answers `None` when the block is not a node or the write was refused, and
 /// `Some(false)` when the side is full.
-fn put_card(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, face: Face) -> Option<bool> {
+fn put_card(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: Pos,
+    face: Face,
+    card: Card,
+) -> Option<bool> {
     if !is_block(host, Lasers::resolve(host)?.node, level, pos) {
         return None;
     }
@@ -1761,7 +1765,7 @@ fn put_card(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, face: Face) ->
     if current.list(face).len() >= MAX_CARDS_PER_SIDE {
         return Some(false);
     }
-    set_cards(host, level, pos, current.push(face, Card::new())).then_some(true)
+    set_cards(host, level, pos, current.push(face, card)).then_some(true)
 }
 
 /// Whether a right-click may install a card at the clicked block: a spectator may
@@ -1799,9 +1803,9 @@ pub(crate) fn place_card_from_item(
     let Some(face) = face_of_normal(normal) else {
         return Placement::NotMine;
     };
-    if held.item().id(host) != CARD {
+    let Some(card) = crate::runtime::card_from_item(&held.item().id(host)) else {
         return Placement::NotMine;
-    }
+    };
     // A spectator's click is still delivered to this hook at this pin; installing a
     // card for them would be a write no game mode allows.
     let Some(player_ref) = host.player(player) else {
@@ -1816,7 +1820,7 @@ pub(crate) fn place_card_from_item(
     let Some(level) = acting_level(host) else {
         return Placement::NotMine;
     };
-    match put_card(host, level, pos, face) {
+    match put_card(host, level, pos, face, card) {
         None => Placement::NotMine,
         Some(false) => Placement::Taken { face },
         Some(true) => {

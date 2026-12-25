@@ -8,16 +8,17 @@ count**, that the grid was **consumed**, and that a pattern the recipe does not
 declare crafts nothing (the control: the grid is live, so an empty result is the
 recipe's answer).
 
-The eight shaped recipes (`data/laserio/recipe/`), in dependency order:
+The nine shaped recipes (`data/laserio/recipe/`), in dependency order:
 
 1. `logic_chip_raw.json`  "rgr" / "cqc" / "rgr"  -> 4 x `laserio:logic_chip_raw`
 2. `laser_connector.json` " g " / "rbr" / "iii"  -> 1 x `laserio:laser_connector`
 3. `laser_node.json`      "igi" / "gbg" / "igi"  -> 1 x `laserio:laser_node`
 4. `card_item.json`       "rlr" / "qpq" / "ggg"  -> 1 x `laserio:card_item`
-5. `laser_wrench.json`    "i i" / " b " / " i "  -> 1 x `laserio:laser_wrench`
-6. `laser_connector_advanced.json` "ede" / "rbr" / "iii" -> 1 x `laserio:laser_connector_advanced`
-7. `overclocker_node.json` " g " / "rpr" / "ggg" -> 1 x `laserio:overclocker_node`
-8. `overclocker_card.json` " g " / "rpr" / "ggg" -> 1 x `laserio:overclocker_card`
+5. `card_redstone.json`   "rrr" / "qpq" / "ggg"  -> 1 x `laserio:card_redstone`
+6. `laser_wrench.json`    "i i" / " b " / " i "  -> 1 x `laserio:laser_wrench`
+7. `laser_connector_advanced.json` "ede" / "rbr" / "iii" -> 1 x `laserio:laser_connector_advanced`
+8. `overclocker_node.json` " g " / "rpr" / "ggg" -> 1 x `laserio:overclocker_node`
+9. `overclocker_card.json` " g " / "rpr" / "ggg" -> 1 x `laserio:overclocker_card`
 
 The keys are the mod's `c:` tags (`c:nuggets/gold`, `c:gems/lapis`,
 `c:gems/quartz`, `c:dusts/redstone`, `c:ingots/iron`, `c:glass_blocks`,
@@ -118,6 +119,28 @@ CASES = [
         "consume": [
             "minecraft:redstone",
             "minecraft:lapis_lazuli",
+            "minecraft:quartz",
+            "laserio:logic_chip",
+            "minecraft:gold_nugget",
+        ],
+    },
+    {
+        "label": "card_redstone.json: 3 redstone + 2 quartz + 1 chip + 3 gold",
+        "items": [
+            ("minecraft:redstone", 3),
+            ("minecraft:quartz", 2),
+            ("laserio:logic_chip", 1),
+            ("minecraft:gold_nugget", 3),
+        ],
+        "place": [
+            ("minecraft:redstone", ["100", "101", "102"]),
+            ("minecraft:quartz", ["103", "105"]),
+            ("laserio:logic_chip", ["104"]),
+            ("minecraft:gold_nugget", ["106", "107", "108"]),
+        ],
+        "want": ("laserio:card_redstone", 1),
+        "consume": [
+            "minecraft:redstone",
             "minecraft:quartz",
             "laserio:logic_chip",
             "minecraft:gold_nugget",

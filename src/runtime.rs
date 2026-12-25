@@ -439,6 +439,19 @@ impl Default for Card {
     }
 }
 
+/// The card a right-click with one of the mod's card items installs on the
+/// clicked side: the item card starts as an inserter (upstream's default),
+/// while the separate redstone card (`CardRedstone`) starts as an output card
+/// on channel 0 (the port's redstone-card item; `/laserio mode … rsin` makes
+/// it an input card). Any other item installs nothing.
+pub fn card_from_item(item_id: &str) -> Option<Card> {
+    match item_id {
+        "laserio:card_item" => Some(Card::new()),
+        "laserio:card_redstone" => Some(Card::new().with_mode(TransferMode::RsOut)),
+        _ => None,
+    }
+}
+
 /// One card's item filter, as upstream's filter items decide it
 /// (`BaseCardCache.isStackValidForCard`): with no filter every stack is valid;
 /// a basic filter accepts only its item, a mod filter only items from its
@@ -3119,6 +3132,24 @@ mod tests {
         ] {
             assert_eq!(Card::from_saved(card.saved()), card);
         }
+    }
+
+    #[test]
+    fn a_redstone_card_item_installs_as_an_output_card() {
+        // Upstream's separate CardRedstone item (LaserNode.useWithoutItem puts
+        // any BaseCard on the clicked side): the port's redstone card item
+        // installs as an output card on channel 0, while the item card still
+        // installs as an inserter and any other item installs nothing.
+        let redstone = card_from_item("laserio:card_redstone")
+            .expect("the redstone card item installs a card");
+        assert_eq!(redstone.mode(), TransferMode::RsOut);
+        assert_eq!(redstone.channel(), 0);
+        assert_eq!(redstone.amount(), DEFAULT_AMOUNT);
+        assert_eq!(Card::from_saved(redstone.saved()), redstone);
+        let item = card_from_item("laserio:card_item").expect("the item card installs a card");
+        assert_eq!(item, Card::new());
+        assert_eq!(item.mode(), TransferMode::Insert);
+        assert_eq!(card_from_item("laserio:logic_chip"), None);
     }
 
     #[test]

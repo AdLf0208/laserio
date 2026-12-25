@@ -102,6 +102,16 @@
 #     so the run must fail naming the observed counts. After Y's assertions
 #     the run takes one frame (SHOT_DIR, when the caller sets it) for the
 #     slice's read-open visual check.
+#  REDSTONECARD  the separate redstone card item (upstream CardRedstone):
+#     the 141-style node is rebuilt with an empty east neighbour, the player
+#     holds `laserio:card_redstone` and right-clicks the node's east face;
+#     `/laserio info` reads `east rsout channel 0`, and beside the node a
+#     lamp stays dark until a sensor card on the west side senses dirt and
+#     publishes 15 on channel 0, which lights the lamp (`lit=true`) and
+#     reads `east rsout strength 15` (while the existing `laserio:card_item`
+#     rsout phases T/U/V/W/W2 still pass in the same run).
+#     SELFTEST_REDSTONECARD=1 asserts the readout stayed `east insert
+#     channel 0` after the click, so the run must fail naming the card mode.
 #  Z  multi-entry filter lists + sensor and-mode (upstream BaseFilter lists /
 #     BaseCardCache.isStackValidForCard union; BaseCard.getAnd sensor and-mode):
 #     chest (150, slot0 gravel, slot1 dirt, slot2 stone) - node (151, west
@@ -357,6 +367,9 @@
 # proven fail-capable; SELFTEST=drag selects it. SELFTEST_NODEDRAG=1 asserts the
 # node menu's readout stayed unchanged after its quick-craft drag, so the node
 # slot's share is proven fail-capable; SELFTEST=nodedrag selects it.
+# SELFTEST_REDSTONECARD=1 asserts the readout stayed `east insert channel 0`
+# after the redstone card item's right-click install, so the item install is
+# proven fail-capable; SELFTEST=redstonecard selects it.
 # SELFTEST_FILTERMODE=1 clears deny while asserting the denied tag stone stayed
 # out, so the filter-mode check is proven fail-capable; SELFTEST=filtermode
 # selects it. SELFTEST_INSERTFILTERMODE=1 does the same on the insert side;
@@ -421,6 +434,7 @@ SELFTEST_CARDOVERCLOCK=${SELFTEST_CARDOVERCLOCK:-0}
 SELFTEST_OVERCLOCKCAP=${SELFTEST_OVERCLOCKCAP:-0}
 SELFTEST_DRAG=${SELFTEST_DRAG:-0}
 SELFTEST_NODEDRAG=${SELFTEST_NODEDRAG:-0}
+SELFTEST_REDSTONECARD=${SELFTEST_REDSTONECARD:-0}
 # A family name in SELFTEST selects that family's inversion (the hosted
 # inverted leg dispatches SELFTEST=<family>): `beam` inverts the CLIENT phase,
 # `multicard` inverts MULTICARD's second-card assertion.
@@ -444,6 +458,7 @@ case "$SELFTEST" in
     extractfiltercount) SELFTEST_EXTRACTFILTERCOUNT=1 ;;
     stockfiltercount) SELFTEST_STOCKFILTERCOUNT=1 ;;
     sensorfiltercount) SELFTEST_SENSORFILTERCOUNT=1 ;;
+    redstonecard) SELFTEST_REDSTONECARD=1 ;;
 esac
 KEEP=${KEEP:-0}
 WORLD=LaserIOE2E
@@ -1794,6 +1809,77 @@ if [ -n "${SHOT_DIR:-}" ]; then
     mkdir -p "$SHOT_DIR"
     ctl screenshot "$SHOT_DIR/laserio-overclock.png" >/dev/null
     echo "  screenshot: $SHOT_DIR/laserio-overclock.png"
+fi
+
+echo "== REDSTONECARD: the separate redstone card item installs by right-click and emits rsout =="
+# The 141-style node rebuilt from Y's rig: node (141, west SENSOR, east
+# RSOUT) - sensed chest (140) west, lamp (142) east. Upstream's separate
+# CardRedstone item is a BaseCard that LaserNode.useWithoutItem puts on the
+# clicked side; here the player holds `laserio:card_redstone`, right-clicks
+# the node's east face while that face is reachable, and `/laserio info`
+# reads `east rsout channel 0`. A sensor card on the west side then publishes
+# 15 on channel 0 once it senses dirt in the chest, which lights the lamp
+# beside the node. The existing `laserio:card_item` rsout path still runs in
+# phases T/U/V/W/W2 above.
+tp_to 143.5 100 0.5
+ctl command "execute in minecraft:the_end run setblock 140 100 0 minecraft:air" >/dev/null
+ctl command "execute in minecraft:the_end run setblock 141 100 0 minecraft:air" >/dev/null
+ctl command "execute in minecraft:the_end run setblock 142 100 0 minecraft:air" >/dev/null
+ctl command "execute in minecraft:the_end run setblock 143 100 0 minecraft:air" >/dev/null
+ctl command "execute in minecraft:the_end run kill @e[type=item]" >/dev/null
+ctl wait 4
+block_at 140 0 minecraft:chest
+block_at 141 0 laserio:laser_node
+ctl wait 6
+ctl give laserio:card_redstone 1 >/dev/null
+ctl wait 4
+rsc_slot=$(ctl inventory | jq -r '(.hotbar // []) | to_entries[] | select((.value.item // "") == "laserio:card_redstone") | (.key + 1)' | head -1)
+[ -n "$rsc_slot" ] || fail "no redstone card in the player's hotbar"
+ctl select "$rsc_slot" >/dev/null
+ctl wait 4 >/dev/null
+[ "$(ctl inventory | jq -r --argjson s "$rsc_slot" '.hotbar[$s - 1].item // empty')" = laserio:card_redstone ] \
+    || fail "the redstone card is not the held item after select"
+interact_retry 141 100 0 east || fail "the right-click on the node at 141,100,0 failed"
+ctl wait 4 >/dev/null
+ctl command "clear @s laserio:card_redstone" >/dev/null
+rsc_card=$(info_lines 141 100 0 | grep -o 'east [a-z]* channel [0-9]*' | head -1 || true)
+rsc_mode=$(printf '%s' "$rsc_card" | awk '{print $2}')
+echo "  redstone card readout after the right-click: ${rsc_card:-none}"
+if [ "$SELFTEST_REDSTONECARD" = 1 ]; then
+    # The inversion: assert the item did not install as a redstone card (the
+    # readout stayed an insert item card). A working item installed rsout, so
+    # this fails naming the installed card mode.
+    [ "$rsc_card" = "east insert channel 0" ] \
+        || fail "SELFTEST_REDSTONECARD: the readout is '${rsc_card:-none}' with card mode '${rsc_mode:-none}', not the asserted 'east insert channel 0', so the redstone-card item check is alive (selftest: must fail)"
+else
+    [ "$rsc_card" = "east rsout channel 0" ] \
+        || fail "the redstone card item did not install as rsout channel 0: readout '${rsc_card:-none}'"
+    block_at 142 0 minecraft:redstone_lamp
+    say "laserio card 141 100 0 west"
+    say "laserio filter 141 100 0 west item minecraft dirt"
+    say "laserio mode 141 100 0 west sensor"
+    ctl wait 20 >/dev/null
+    echo "  sensed chest empty: lamp $(ctl block 142 100 0)"
+    ctl block 142 100 0 | grep -q 'lit=false' \
+        || fail "the lamp lit with the sensed chest empty (lamp $(ctl block 142 100 0))"
+    expect_info 141 100 0 "east rsout channel 0"
+    ctl container 140 100 0 minecraft:dirt 5 >/dev/null
+    for _ in $(seq 1 40); do
+        ctl block 142 100 0 | grep -q 'lit=true' && break
+        sleep 0.5
+    done
+    echo "  sensed dirt $(count 140 100 0 minecraft:dirt): lamp $(ctl block 142 100 0), $(info_lines 141 100 0 | grep -o 'west sensor strength [0-9]*' | head -1)"
+    ctl block 142 100 0 | grep -q 'lit=true' \
+        || fail "the redstone card did not light the lamp once the sensor published 15: lamp $(ctl block 142 100 0), sensed dirt $(count 140 100 0 minecraft:dirt)"
+    expect_info 141 100 0 "west sensor strength 15"
+    expect_info 141 100 0 "east rsout strength 15"
+    if [ -n "${SHOT_DIR:-}" ]; then
+        shot_look 142 100 0
+        ctl wait 2 >/dev/null
+        mkdir -p "$SHOT_DIR"
+        ctl screenshot "$SHOT_DIR/laserio-redstonecard.png" >/dev/null || fail "the REDSTONECARD screenshot failed"
+        echo "  screenshot: $SHOT_DIR/laserio-redstonecard.png"
+    fi
 fi
 
 echo "== Z: a two-entry filter list accepts the union, and sensor and-mode needs both =="
@@ -4199,4 +4285,4 @@ if find "$SCRATCH" -name '*.hmod' -print -quit | grep -q .; then
 fi
 echo "  the run's home holds no dev-mod content file"
 
-echo "PASS: an extract card moved 20 stone through a connector to a chest, an empty earlier source slot did not stall it, exactly one item at each 20-tick operation and exactly four after /laserio rate 4, channels routed it to the insert card on its own channel and not to the one on channel 0, a channel with no destination extracted nothing and the same card received once it moved onto the channel, a basic filter on an extract card moved only the filtered dirt (0 stone taken, the source kept its 20 stone) where the unfiltered rig took the first stack, an insert card's count cap filled a target pre-loaded with 18 dirt to exactly 20 and no further (the source kept the other 18), a stock card filled a target pre-loaded with 18 dirt to exactly its stock level 20 and no further (the source kept the other 18), an NBT filter moved only the component-carrying dirt, a sensor card published strength 15 only while its filtered dirt was sensed (the rsout lamp lit and a high-gated extract moved, and clearing the dirt flipped both off), an rs-input card folded a lever's strength 15 into its channel (the rsout lamp lit and a high-gated extract moved, and switching the lever off flipped both back), a strong rsout drove direct power through a solid block to the lamps beyond it while the weak rig left them dark with the near lamp lit, a sensor count filter published strength 15 only at its threshold (dark below it, lit at 10, dark again above 10 under exact, lit once more at-least), an overclocker shortened the card's cadence (the same 80-tick window moved about four times the items and the readout printed the 5-tick line), every carried shaped recipe crafted its declared result and consumed its ingredients (and the smelting recipe made a logic chip in 100 ticks), both carried loot tables yielded their block while a table that does not exist was refused, the readout showed the card, the rate, the channel and the target, the card survived a relaunch, a right-click placed a card, a cardless node / an unlinked connector / a full target moved nothing, and the one delivered .hmod carries the content beside the code (an unmodded client of the same build knows neither id), and the node menu listed the west card and its settings and a click on the amount slot raised it from 1 to 2 with the readout following, and the card menu listed a side's card and edited its filter entries and amount by slot clicks with the readout following, and a right-click on a side slot opened the selector's card menu and overclocked that card only, and the node overclocker item installed by right-click raised the side's operating count (the second card ran in the same window) with the readout at 1, and the overclocker count capped a full-stack rate (8 moved with none, 32 with two and 64 with four, the source consumption matching each), and a mod filter moved only the minecraft-namespace stacks (the laserio chips stayed) while a tag filter moved its tag's stone and deny mode refused that stone again with the non-member chips passing, and an insert card's mod filter admitted the minecraft dirt while refusing the laserio chips, its tag filter admitted the tag's stone while the dirt and chips stayed in the source, and deny on that tag refused the stone while passing a non-member chip stack, and an insert card's two-entry filter list admitted both listed stacks while refusing a non-member stack (the source kept its chips) and its NBT filter admitted only the component-carrying dirt while a plain stack stayed behind, and a sensor card took its threshold from a count filter entry (dark at 5 dirt, lit at 10, dark above 10 under exact and lit again at-least)"
+echo "PASS: an extract card moved 20 stone through a connector to a chest, an empty earlier source slot did not stall it, exactly one item at each 20-tick operation and exactly four after /laserio rate 4, channels routed it to the insert card on its own channel and not to the one on channel 0, a channel with no destination extracted nothing and the same card received once it moved onto the channel, a basic filter on an extract card moved only the filtered dirt (0 stone taken, the source kept its 20 stone) where the unfiltered rig took the first stack, an insert card's count cap filled a target pre-loaded with 18 dirt to exactly 20 and no further (the source kept the other 18), a stock card filled a target pre-loaded with 18 dirt to exactly its stock level 20 and no further (the source kept the other 18), an NBT filter moved only the component-carrying dirt, a sensor card published strength 15 only while its filtered dirt was sensed (the rsout lamp lit and a high-gated extract moved, and clearing the dirt flipped both off), an rs-input card folded a lever's strength 15 into its channel (the rsout lamp lit and a high-gated extract moved, and switching the lever off flipped both back), a strong rsout drove direct power through a solid block to the lamps beyond it while the weak rig left them dark with the near lamp lit, a sensor count filter published strength 15 only at its threshold (dark below it, lit at 10, dark again above 10 under exact, lit once more at-least), an overclocker shortened the card's cadence (the same 80-tick window moved about four times the items and the readout printed the 5-tick line), every carried shaped recipe crafted its declared result and consumed its ingredients (and the smelting recipe made a logic chip in 100 ticks), both carried loot tables yielded their block while a table that does not exist was refused, the readout showed the card, the rate, the channel and the target, the card survived a relaunch, a right-click placed a card, a cardless node / an unlinked connector / a full target moved nothing, and the one delivered .hmod carries the content beside the code (an unmodded client of the same build knows neither id), and the node menu listed the west card and its settings and a click on the amount slot raised it from 1 to 2 with the readout following, and the card menu listed a side's card and edited its filter entries and amount by slot clicks with the readout following, and a right-click on a side slot opened the selector's card menu and overclocked that card only, and the node overclocker item installed by right-click raised the side's operating count (the second card ran in the same window) with the readout at 1, and the overclocker count capped a full-stack rate (8 moved with none, 32 with two and 64 with four, the source consumption matching each), and a mod filter moved only the minecraft-namespace stacks (the laserio chips stayed) while a tag filter moved its tag's stone and deny mode refused that stone again with the non-member chips passing, and an insert card's mod filter admitted the minecraft dirt while refusing the laserio chips, its tag filter admitted the tag's stone while the dirt and chips stayed in the source, and deny on that tag refused the stone while passing a non-member chip stack, and an insert card's two-entry filter list admitted both listed stacks while refusing a non-member stack (the source kept its chips) and its NBT filter admitted only the component-carrying dirt while a plain stack stayed behind, and a sensor card took its threshold from a count filter entry (dark at 5 dirt, lit at 10, dark above 10 under exact and lit again at-least), and the separate redstone card item installed on the node's east face by right-click as `east rsout channel 0` with its lamp dark until a sensor card published 15 on that channel and lit once it sensed the dirt"
