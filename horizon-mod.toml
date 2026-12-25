@@ -1,6 +1,6 @@
 id = "laserio"
 name = "LaserIO"
-version = "0.2.36"
+version = "0.2.37"
 description = """A port of LaserIO for Horizon: a laser node keeps up to nine item cards per side (a node overclocker lets more of them operate per tick), an extract card
 moves up to its amount out of the inventory on its side every 20 ticks, and channels route it — it
 reaches only the insert cards on its own channel, while a laser connector relays for every channel and a laser wrench pairs two connectors within eight blocks so their runs form one network;

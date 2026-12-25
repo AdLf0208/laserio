@@ -4814,3 +4814,135 @@ path and prove it on the W rig: sensed chest with 5 dirt dark, 10 dirt lit under
 at-least, with a `SELFTEST_SENSORFILTERCOUNT` run asserting the 10-dirt leg
 stayed dark and failing `EXIT:1` naming it. The energy rows stay
 `blocked(no ENERGY-capable source/sink block in upstream jar)`.
+
+CF: published 0.2.36 as PR 3961 (https://github.com/horizon-rust/horizon-mods/pull/3961), versions ['0.2.36', '0.2.35', ...]; then Cloudflare artefact validation:
+ROUTE_DECISION backend=cloudflare kind=release_validation_result mod=laserio version=0.2.36 build=7a06fc6c-e00d-4c02-b83c-f0a5bf11b462 trigger=push_event outcome=success version_id=b3137ab5-488b-471d-b463-73599a012aae sha256=895d92d70bcd7e635955507c1552c1f7dbf2383121367f0b39c96bacec889cba size=140266
+BUILD_UUID=7a06fc6c-e00d-4c02-b83c-f0a5bf11b462
+VERSION_ID=b3137ab5-488b-471d-b463-73599a012aae
+LIVE_VALIDATION=PASS mod=laserio version=0.2.36 sha256=895d92d70bcd7e635955507c1552c1f7dbf2383121367f0b39c96bacec889cba size_bytes=140266
+EXIT:0
+
+## Sensor count-filter slice — the sensor threshold from a count entry (0.2.37, 2026-12-25)
+
+Campaign pin **Horizon `ee172b7b26ebc080a62d0914363e5e3c4de68c84`** + mixins
+`4b21053b491513f3991272cca1898e39889de06c`, launcher 0.2.123, game 26.4.1.
+Port `laserio`, class **content**, tier **machines**, licence MIT rank 0, status
+`ported`. Manifest already at `ee172b7`/26.4.1 at the gate (no re-cut).
+
+**Changelog 0.2.37:** a sensor card now takes its threshold from its count
+filter entry (upstream's `getFilterAmt` read by `LaserNodeBE.java:759-779`):
+`runtime::sensor_threshold(explicit, rule)` returns a `CountFilter` of the
+`Count` entry's amount, at-least, or exactly when the port's card threshold
+int is set exact (`/laserio countfilter ... -n`); other rules keep the
+port-owned `CountFilter` int. `laser::sensor_matches` asks
+`sensor_threshold(count, rule)` per rule, so a card with no filter entry
+threshold still uses the explicit int, and a count entry supplies the amount.
+Registry `main` newest `laserio` record at the gate is 0.2.36 (sha256
+`895d92d7…cba`, owners `["AdLf0208"]`), PR #3961 merged 2026-12-24T22:13:52Z,
+no open PR for the id - so 0.2.37 was unused at the bump and at packaging.
+
+**Gate (first, logged in `ports/_shared/evidence/laserio-sensorfiltercount-gate/GATE.md`):**
+the notes tail `## Next slice` quoted verbatim. Licence MIT rank 0
+(`licence-gate` exit 0: `laserio: MIT  status=ported -> dispatchable`),
+`dispatch-gate` exit 0 (`OURS on main (status=ported): publish an Update, never
+an Add`), `precheck-mod` exit 3 (`already ported` -> continuation slice only),
+registry head 0.2.36 / PR #3961 merged / no open PR, delivered 0.2.36 package
+re-measured 140,266 B / `895d92d7…cba`. Upstream cites (jar/source record in
+`FINDINGS.md` and the landed 0.2.33/0.2.36 cites): `LaserNodeBE.java:759-779`
+`senseItems` FilterCount branch (`:764` `amtHad < count || (exact && amtHad >
+count)`); `BaseCardCache.java:111-128` `getFilterAmt` (count entry -> its
+amount); `BaseCardCache.java:240-248` identity compare. **Pin surface:** no
+new symbol - the landed `SideFilter::count_amt`, `CountFilter::matches` and the
+`network_strengths`/`sensor_matches` route carry it.
+
+**TDD (hosted, red first).** Red: run **`51677688562`** on
+`test/github-actions-laserio` @ `e1aa786` (workflow_dispatch
+`selftest_name=1`): e2e skipped by `needs: ladder`, fmt `EXIT:0`, unit compile
+**`EXIT:101`** with 5 x `error[E0425]: cannot find function sensor_threshold
+in this scope`, all in the new test
+`a_count_entry_supplies_the_sensor_threshold_and_its_exact_flag`, the 92
+baseline tests intact in the bytes
+(`ports/_shared/evidence/laserio/e2e-sensorfiltercount-red-hosted.log`).
+Green: **93 unit tests passed** (92 baseline + 1 new), fmt/clippy `EXIT:0`,
+0 warnings.
+
+**Hosted proof (Tier G primary):** `gh-slice.sh route laserio --kind full`
+chose `ROUTE_BACKEND=github` (`ROUTE_RUNNER_LABEL=ubuntu-24.04`; GH queued
+backlog 21 >= 20, Sengi circuit-open, Groundbox quota-exhausted, Circle token
+invalid); dispatched by hand with `gh workflow run test-pipeline.yml --ref
+test/github-actions-laserio -f selftest_name=sensorfiltercount -f
+runner_label=ubuntu-24.04` (the helper's admission refuses a full GH backlog).
+Run **`51693710348` success** on `test/github-actions-laserio` @ `1b3c580`:
+fmt/unit/clippy `EXIT:0` (93 tests), package build x2 byte-identical
+(`BUILD_CMP=identical`), `CHECK_EXIT=0`, `FITS_EXIT=0` (`ee172b7  made for`),
+default e2e `PASS:` + `EXIT:0`, inverted `SELFTEST_SENSORFILTERCOUNT` leg
+`FAIL: SELFTEST_SENSORFILTERCOUNT: the lamp is {...lit=true} with the sensed
+chest holding 10 dirt under count:minecraft:dirt:10, not the asserted dark
+(selftest: must fail)` + `EXIT:1`, `SHOT_GATE=PASS frames=17`. Phase W2 quoted
+from the mirrored human log:
+
+```
+  below the count entry: lamp ...redstone_lamp[lit=false], sensed dirt 5
+  west sensor strength 0
+  at the count entry: lamp ...redstone_lamp[lit=true], sensed dirt 10
+  west sensor strength 15
+  exact, above: lamp ...redstone_lamp[lit=false], sensed dirt 12
+  west count 10 exact
+  west sensor strength 0
+  at-least again: lamp ...redstone_lamp[lit=true], sensed dirt 12
+```
+
+**Harness fixes this slice (measured bare-host races, product bytes untouched
+after the green):** `51680198493` fmt diff on the import list; `51681155871`
+ladder green, package deployed, default e2e failed at the pre-existing SFCOUNT
+pre-load check (`FAIL: the SFCOUNT source was not primed with 20 dirt` - a
+position-derived stock operation moved one item before the read), now allows
+18..19 target / 18..20 source and asserts the conserved total of 38 primed
+dirt; `51684116120` ladder green, default e2e `PASS:` + `EXIT:0` with W2 green
+and 17 frames, but the inverted leg passed (`EXIT:0`) all three attempts
+because the first inverted form asserted the lamp lit (the working state), so
+it was corrected to assert the 10-dirt leg stayed dark, per the brief.
+
+**Package (hosted, deployed by `gh-slice.sh mirror`):** `laserio.hmod`
+**140,765 B**, sha256
+`f2cca26bae85982b0b6b0def14fd3b572f3b744caaadfad6997467e29eae49db`, two
+in-runner builds byte-identical (`BUILD_CMP=identical`), `CHECK_EXIT=0`
+(`laserio 0.2.37 (native-mod, format native-1/ee172b7…/4b21053b…, for 26.4.1)`),
+`FITS_EXIT=0` (`ee172b7  made for`), deployed at the port root
+(`package-deployed.txt`); `verify-sdk-package.py laserio` 1/1.
+
+**Per-part verdicts:**
+
+| Part | Verdict |
+|---|---|
+| sensor threshold from a count entry (`LaserNodeBE.java:759-779`) | **landed + proven in game** — W2: 5 dirt dark, 10 lit (`west sensor strength 15`), exact mode 12 dirt dark (`west count 10 exact`, strength 0), at-least again 12 lit; pure `sensor_threshold` unit test |
+| the explicit `/laserio countfilter` int still supplies the threshold without a count entry | **landed** — W (unchanged) and pure test (`sensor_threshold(Some(20), count entry) == Some(10)`, no-entry rule passes the explicit int) |
+| `SELFTEST_SENSORFILTERCOUNT` inversion (10-dirt leg stayed dark) | **tested** — accepted run failed `EXIT:1` naming the sensed dirt 10 and the lit lamp |
+| count filter family's remaining readouts | **complete** — 0.2.33 spec/insert cap; 0.2.35 extract keep-at-count; 0.2.36 stock level; 0.2.37 sensor threshold |
+| energy/fluid/chemical cards | `blocked(no ENERGY-capable source/sink block in upstream jar)` — short re-quote only, unchanged |
+
+**Coverage row updated:** the count filter's sensor threshold is now `tested`
+(W2 + inversion); the count filter family has no unported readout left.
+
+Visual: screenshots read-open 17 frame(s), sha256 12db1a382b4abd069782da298b1c5ddd89de57900b735d3414e8be37a754d3d5, 39213632f4bb994f20544a9a0ee18c3a3b03670dcdf8f323e1ddeee24c751366, 4d0b9523070125289a8ba72902212dcd5be64f7db7a04e7bd20a571685b03329, cbbc5bd106353cfe54a3ec902f52c967592ecb639b5c2bbe3bdbdd1d0c35d349, 127cea0e0bff213347cdcc1654184529a9330c2034777bb87c004efc9a25b573, b132ffd38b1fd7db128939194e40776e68f4b0fdd9b4b245f23e7923f54a1578, 614a1845c387f6e0d549dfeba67f092dd0fe7a1afcce685d2dc4c077c6f493ad, 68f5700ccb6948d405ba51f732a540ffd68f3bfb9781340a3bc946bf62547511, 4adfb2a83bcea7f1995675f1f63401f8234bc8b5f4d57761e8425ca5f298229e, 9fba53579157e887c6dd56b84e7a1d8cf3e7d28d410ab9e26cf81f71eb7324d8, a22214b4e217abe8f40ee043738a58b08d40acd1e4a22f39b327f0c39658d322, 17710665c52a491c0191a100828dc889917dd606e83c720be3813323aaac2d93, 5c0ac73421ce7d48d39061b0ebdb5cfe8cf206a462b0ec718451e0d4d7dc1b05, 71675076a3576134aa01627dd303c658f8287dbc5479ba328bb8b29254b43728, fd701ade24e43dd3269eeef412f0216e63412e5dddf55416e0938132bb09959b, 68783e2f79de837007d5b041f3e21ca0c30c25fa9cd5d64739a5909d52beaa08, 73bcb4844e5e7a58173958c0aabe23a0323626d79579a1b5805163c0c3cea5ff, verdict recorded (each rig/menu renders with its chat transcript; the new W2 frame shows the sensor node with `west filter count:minecraft:dirt:10` / `west sensor strength 0` at the exact leg; 20 residual PNGs from superseded runs swept into `ports/_shared/evidence/SCREENSHOT-HASHES.txt` and deleted), PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04; manual `gh workflow run -f selftest_name=sensorfiltercount -f runner_label=ubuntu-24.04`, run=51693710348, because the helper admission refused the GH queue backlog 21>=20); single backend: no other backend tried
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Next slice
+
+**The redstone card item** (`laserio:card_redstone`, upstream's separate `CardRedstone` item the port
+represents as a mode of `card_item`): the 0.2.7 sensor slice's per-part row records "upstream's
+separate `CardRedstone` item is not ported, so output is a mode of the item card (the port's standing
+settings-in-BE deviation), weak only", and the jar carries `card_redstone.png` plus its
+`card_redstone_extract` model and recipe. Gate upstream first: `CardRedstone`'s item behaviour
+(`CardRedstone.class`, its right-click install and its output/input modes) against the pin's
+`RightClickBlockEvent`/`ItemPlace::PlayerHand` route the 0.2.24 node-overclocker item used. In-game
+assertion: give `laserio:card_redstone`, right-click the east face of the 141-style node (a lamp
+beside it), and assert `/laserio info` reads `east rsout channel 0` with the lamp
+`minecraft:redstone_lamp[lit=true]` once a sensed card publishes 15 on that channel - while the
+existing `laserio:card_item` rsout path still passes, and a `SELFTEST_REDSTONECARD` inversion
+asserting the readout stayed `east insert channel 0` fails `EXIT:1` naming the card mode; the
+recipe crafts `1 laserio:card_redstone` in phase R. The energy rows stay
+`blocked(no ENERGY-capable source/sink block in upstream jar)`.

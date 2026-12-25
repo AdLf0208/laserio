@@ -42,8 +42,8 @@ use crate::runtime::{
     destination_order, face_named, face_normal, fold_channel, gui_control_at, gui_controls,
     gui_screen, install_overclocker, is_operation_tick, link_click, link_line, menu_click,
     menu_entries, next_card_index, next_gate, next_mode, operation_delay, opposite, output_signal,
-    parse_filter_list, phase_of, rs_enabled, sensor_strength, spend_budget, step, stock_level,
-    stock_want, toggle_filter,
+    parse_filter_list, phase_of, rs_enabled, sensor_strength, sensor_threshold, spend_budget, step,
+    stock_level, stock_want, toggle_filter,
 };
 use crate::runtime::{CardSettings, keep_at_count, settings_for_cards};
 use crate::runtime::{DRAG_MODE, QUICK_MOVE_MODE, SWAP_MODE, overclock_swap};
@@ -1210,11 +1210,11 @@ fn already_holding(
 /// and answers `None` here so it does not consume the side's overclocker
 /// budget) and judges each filter entry against the sensed inventory. OR mode
 /// matches any entry; and-mode (`BaseCard.getAnd`, `LaserNodeBE.java:703,720-801`)
-/// requires every entry. With a count threshold beside a rule, the sensed
-/// amounts of the stacks that rule accepts are summed and matched by
-/// [`CountFilter::matches`] (upstream's `FilterCount` branch); without one,
-/// the rule needs any accepted stack present. The allow/deny mode then inverts
-/// the whole-list answer.
+/// requires every entry. With a count entry or a `/laserio countfilter`
+/// threshold, the sensed amounts of the stacks that rule accepts are summed
+/// and matched by [`CountFilter::matches`] (upstream's `FilterCount` branch);
+/// without one, the rule needs any accepted stack present. The allow/deny mode
+/// then inverts the whole-list answer.
 fn sensor_matches(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -1255,8 +1255,8 @@ fn sensor_matches(
         }
     }
     let mut index = 0usize;
-    let accepted = filter.sensor_accepts(|_rule| {
-        let matched = match count {
+    let accepted = filter.sensor_accepts(|rule| {
+        let matched = match sensor_threshold(count, rule) {
             None => present[index],
             Some(threshold) => threshold.matches(have[index]),
         };

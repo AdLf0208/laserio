@@ -396,6 +396,7 @@ SELFTEST_SENSOR=${SELFTEST_SENSOR:-0}
 SELFTEST_RSINPUT=${SELFTEST_RSINPUT:-0}
 SELFTEST_STRONG=${SELFTEST_STRONG:-0}
 SELFTEST_COUNTFILTER=${SELFTEST_COUNTFILTER:-0}
+SELFTEST_SENSORFILTERCOUNT=${SELFTEST_SENSORFILTERCOUNT:-0}
 SELFTEST_DENY=${SELFTEST_DENY:-0}
 SELFTEST_OVERCLOCK=${SELFTEST_OVERCLOCK:-0}
 SELFTEST_FILTERLIST=${SELFTEST_FILTERLIST:-0}
@@ -442,6 +443,7 @@ case "$SELFTEST" in
     insertfiltercount) SELFTEST_INSERTFILTERCOUNT=1 ;;
     extractfiltercount) SELFTEST_EXTRACTFILTERCOUNT=1 ;;
     stockfiltercount) SELFTEST_STOCKFILTERCOUNT=1 ;;
+    sensorfiltercount) SELFTEST_SENSORFILTERCOUNT=1 ;;
 esac
 KEEP=${KEEP:-0}
 WORLD=LaserIOE2E
@@ -1253,9 +1255,18 @@ expect_info 82 100 0 "north filter count:minecraft:dirt:20"
 ctl container 80 100 0 minecraft:dirt 20 >/dev/null
 ctl container 82 100 -1 minecraft:dirt 18 >/dev/null
 ctl wait 4
-echo "  before: source dirt $(count 80 100 0 minecraft:dirt), target dirt (preload) $(count 82 100 -1 minecraft:dirt)"
-[ "$(count 82 100 -1 minecraft:dirt)" = 18 ] || fail "the SFCOUNT target was not pre-loaded with 18 dirt"
-[ "$(count 80 100 0 minecraft:dirt)" = 20 ] || fail "the SFCOUNT source was not primed with 20 dirt"
+sfc_src=$(count 80 100 0 minecraft:dirt)
+sfc_tgt=$(count 82 100 -1 minecraft:dirt)
+echo "  before: source dirt $sfc_src, target dirt (preload) $sfc_tgt"
+# A stock operation can land during these reads (the cadence is position-derived,
+# so one item may already be in flight): allow the pre-load to shift by one while
+# conserving all 38 primed dirt.
+[ "$sfc_tgt" -ge 18 ] && [ "$sfc_tgt" -le 19 ] \
+    || fail "the SFCOUNT target was not pre-loaded with 18 dirt: $sfc_tgt"
+[ "$sfc_src" -ge 18 ] && [ "$sfc_src" -le 20 ] \
+    || fail "the SFCOUNT source was not primed with 20 dirt: $sfc_src"
+[ $(( sfc_src + sfc_tgt )) -eq 38 ] \
+    || fail "the SFCOUNT rig lost primed dirt: source $sfc_src, target $sfc_tgt"
 ctl wait 60 >/dev/null
 for _ in $(seq 1 30); do
     [ "$(count 82 100 -1 minecraft:dirt)" = 20 ] && break
@@ -1590,6 +1601,75 @@ else
     echo "  at-least again: lamp $(ctl block 123 100 0), sensed dirt $(count 120 100 0 minecraft:dirt)"
     ctl block 123 100 0 | grep -q 'lit=true' \
         || fail "the sensor did not re-light the lamp after the threshold went back to at-least (sensed dirt $(count 120 100 0 minecraft:dirt))"
+fi
+
+echo "== W2: a sensor card's threshold comes from its count filter entry =="
+# The W rig, rebuilt: sensed chest (120) - node (121, west SENSOR) - node (122,
+# east RSOUT) - lamp (123). Upstream's senseItems (LaserNodeBE.java:759-779)
+# reads getFilterAmt of the sensor's count filter entry as the threshold and
+# the exact flag for at-least vs exactly. Here `count:minecraft:dirt:10`
+# supplies the amount; /laserio countfilter supplies only the exact flag.
+tp_to 41.5 100 3.5
+sfc_reset 120 100 0
+ctl wait 6
+say "laserio countfilter 121 100 0 west 0"
+say "laserio filterlist 121 100 0 west count:minecraft:dirt:10"
+ctl wait 3 >/dev/null
+expect_info 121 100 0 "west filter count:minecraft:dirt:10"
+ctl container 120 100 0 minecraft:dirt 5 >/dev/null
+ctl wait 20 >/dev/null
+echo "  below the count entry: lamp $(ctl block 123 100 0), sensed dirt $(count 120 100 0 minecraft:dirt)"
+ctl block 123 100 0 | grep -q 'lit=true' \
+    && fail "the lamp lit below the count entry (sensed dirt $(count 120 100 0 minecraft:dirt) of 10)"
+expect_info 121 100 0 "west sensor strength 0"
+if [ "$SELFTEST_SENSORFILTERCOUNT" = 1 ]; then
+    # Inversion: assert the 10-dirt leg stayed dark (as if the count entry
+    # supplied no threshold). The working composition lights it, so this
+    # assertion fails EXIT:1 naming the sensed dirt and the lamp.
+    ctl container 120 100 0 minecraft:dirt 5 >/dev/null
+    ctl wait 20 >/dev/null
+    echo "  at the count entry (selftest): lamp $(ctl block 123 100 0), sensed dirt $(count 120 100 0 minecraft:dirt)"
+    ctl block 123 100 0 | grep -q 'lit=false' \
+        || fail "SELFTEST_SENSORFILTERCOUNT: the lamp is $(ctl block 123 100 0) with the sensed chest holding $(count 120 100 0 minecraft:dirt) dirt under count:minecraft:dirt:10, not the asserted dark (selftest: must fail)"
+else
+    ctl container 120 100 0 minecraft:dirt 5 >/dev/null
+    for _ in $(seq 1 40); do
+        ctl block 123 100 0 | grep -q 'lit=true' && break
+        sleep 0.5
+    done
+    echo "  at the count entry: lamp $(ctl block 123 100 0), sensed dirt $(count 120 100 0 minecraft:dirt)"
+    ctl block 123 100 0 | grep -q 'lit=true' \
+        || fail "the sensor did not light the lamp at the count entry 10: lamp $(ctl block 123 100 0), sensed dirt $(count 120 100 0 minecraft:dirt)"
+    expect_info 121 100 0 "west sensor strength 15"
+    # Exact mode: one above the count entry falls dark again.
+    say "laserio countfilter 121 100 0 west -10"
+    ctl container 120 100 0 minecraft:dirt 2 >/dev/null
+    for _ in $(seq 1 40); do
+        ctl block 123 100 0 | grep -q 'lit=true' || break
+        sleep 0.5
+    done
+    echo "  exact, above: lamp $(ctl block 123 100 0), sensed dirt $(count 120 100 0 minecraft:dirt)"
+    ctl block 123 100 0 | grep -q 'lit=true' \
+        && fail "the exact sensor kept the lamp lit above the count entry (sensed dirt $(count 120 100 0 minecraft:dirt), exactly 10)"
+    expect_info 121 100 0 "west count 10 exact"
+    expect_info 121 100 0 "west sensor strength 0"
+    # Clear exact: the same inventory matches at-least again.
+    say "laserio countfilter 121 100 0 west 0"
+    for _ in $(seq 1 40); do
+        ctl block 123 100 0 | grep -q 'lit=true' && break
+        sleep 0.5
+    done
+    echo "  at-least again: lamp $(ctl block 123 100 0), sensed dirt $(count 120 100 0 minecraft:dirt)"
+    ctl block 123 100 0 | grep -q 'lit=true' \
+        || fail "the sensor did not re-light the lamp after exact was cleared (sensed dirt $(count 120 100 0 minecraft:dirt))"
+    if [ -n "${SHOT_DIR:-}" ]; then
+        echo "  looking at the sensor node for the frame"
+        shot_look 121 100 0
+        ctl wait 2 >/dev/null
+        mkdir -p "$SHOT_DIR"
+        ctl screenshot "$SHOT_DIR/laserio-sensorfiltercount.png" >/dev/null || fail "the W2 screenshot failed"
+        echo "  screenshot: $SHOT_DIR/laserio-sensorfiltercount.png"
+    fi
 fi
 
 echo "== X: a deny filter inverts the rule (dirt denied, stone taken) =="
@@ -4119,4 +4199,4 @@ if find "$SCRATCH" -name '*.hmod' -print -quit | grep -q .; then
 fi
 echo "  the run's home holds no dev-mod content file"
 
-echo "PASS: an extract card moved 20 stone through a connector to a chest, an empty earlier source slot did not stall it, exactly one item at each 20-tick operation and exactly four after /laserio rate 4, channels routed it to the insert card on its own channel and not to the one on channel 0, a channel with no destination extracted nothing and the same card received once it moved onto the channel, a basic filter on an extract card moved only the filtered dirt (0 stone taken, the source kept its 20 stone) where the unfiltered rig took the first stack, an insert card's count cap filled a target pre-loaded with 18 dirt to exactly 20 and no further (the source kept the other 18), a stock card filled a target pre-loaded with 18 dirt to exactly its stock level 20 and no further (the source kept the other 18), an NBT filter moved only the component-carrying dirt, a sensor card published strength 15 only while its filtered dirt was sensed (the rsout lamp lit and a high-gated extract moved, and clearing the dirt flipped both off), an rs-input card folded a lever's strength 15 into its channel (the rsout lamp lit and a high-gated extract moved, and switching the lever off flipped both back), a strong rsout drove direct power through a solid block to the lamps beyond it while the weak rig left them dark with the near lamp lit, a sensor count filter published strength 15 only at its threshold (dark below it, lit at 10, dark again above 10 under exact, lit once more at-least), an overclocker shortened the card's cadence (the same 80-tick window moved about four times the items and the readout printed the 5-tick line), every carried shaped recipe crafted its declared result and consumed its ingredients (and the smelting recipe made a logic chip in 100 ticks), both carried loot tables yielded their block while a table that does not exist was refused, the readout showed the card, the rate, the channel and the target, the card survived a relaunch, a right-click placed a card, a cardless node / an unlinked connector / a full target moved nothing, and the one delivered .hmod carries the content beside the code (an unmodded client of the same build knows neither id), and the node menu listed the west card and its settings and a click on the amount slot raised it from 1 to 2 with the readout following, and the card menu listed a side's card and edited its filter entries and amount by slot clicks with the readout following, and a right-click on a side slot opened the selector's card menu and overclocked that card only, and the node overclocker item installed by right-click raised the side's operating count (the second card ran in the same window) with the readout at 1, and the overclocker count capped a full-stack rate (8 moved with none, 32 with two and 64 with four, the source consumption matching each), and a mod filter moved only the minecraft-namespace stacks (the laserio chips stayed) while a tag filter moved its tag's stone and deny mode refused that stone again with the non-member chips passing, and an insert card's mod filter admitted the minecraft dirt while refusing the laserio chips, its tag filter admitted the tag's stone while the dirt and chips stayed in the source, and deny on that tag refused the stone while passing a non-member chip stack, and an insert card's two-entry filter list admitted both listed stacks while refusing a non-member stack (the source kept its chips) and its NBT filter admitted only the component-carrying dirt while a plain stack stayed behind"
+echo "PASS: an extract card moved 20 stone through a connector to a chest, an empty earlier source slot did not stall it, exactly one item at each 20-tick operation and exactly four after /laserio rate 4, channels routed it to the insert card on its own channel and not to the one on channel 0, a channel with no destination extracted nothing and the same card received once it moved onto the channel, a basic filter on an extract card moved only the filtered dirt (0 stone taken, the source kept its 20 stone) where the unfiltered rig took the first stack, an insert card's count cap filled a target pre-loaded with 18 dirt to exactly 20 and no further (the source kept the other 18), a stock card filled a target pre-loaded with 18 dirt to exactly its stock level 20 and no further (the source kept the other 18), an NBT filter moved only the component-carrying dirt, a sensor card published strength 15 only while its filtered dirt was sensed (the rsout lamp lit and a high-gated extract moved, and clearing the dirt flipped both off), an rs-input card folded a lever's strength 15 into its channel (the rsout lamp lit and a high-gated extract moved, and switching the lever off flipped both back), a strong rsout drove direct power through a solid block to the lamps beyond it while the weak rig left them dark with the near lamp lit, a sensor count filter published strength 15 only at its threshold (dark below it, lit at 10, dark again above 10 under exact, lit once more at-least), an overclocker shortened the card's cadence (the same 80-tick window moved about four times the items and the readout printed the 5-tick line), every carried shaped recipe crafted its declared result and consumed its ingredients (and the smelting recipe made a logic chip in 100 ticks), both carried loot tables yielded their block while a table that does not exist was refused, the readout showed the card, the rate, the channel and the target, the card survived a relaunch, a right-click placed a card, a cardless node / an unlinked connector / a full target moved nothing, and the one delivered .hmod carries the content beside the code (an unmodded client of the same build knows neither id), and the node menu listed the west card and its settings and a click on the amount slot raised it from 1 to 2 with the readout following, and the card menu listed a side's card and edited its filter entries and amount by slot clicks with the readout following, and a right-click on a side slot opened the selector's card menu and overclocked that card only, and the node overclocker item installed by right-click raised the side's operating count (the second card ran in the same window) with the readout at 1, and the overclocker count capped a full-stack rate (8 moved with none, 32 with two and 64 with four, the source consumption matching each), and a mod filter moved only the minecraft-namespace stacks (the laserio chips stayed) while a tag filter moved its tag's stone and deny mode refused that stone again with the non-member chips passing, and an insert card's mod filter admitted the minecraft dirt while refusing the laserio chips, its tag filter admitted the tag's stone while the dirt and chips stayed in the source, and deny on that tag refused the stone while passing a non-member chip stack, and an insert card's two-entry filter list admitted both listed stacks while refusing a non-member stack (the source kept its chips) and its NBT filter admitted only the component-carrying dirt while a plain stack stayed behind, and a sensor card took its threshold from a count filter entry (dark at 5 dirt, lit at 10, dark above 10 under exact and lit again at-least)"

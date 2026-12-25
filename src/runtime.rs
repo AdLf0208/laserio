@@ -786,6 +786,23 @@ pub fn stock_level(explicit: Option<u32>, filter: &SideFilter, item_id: &str) ->
     explicit.or_else(|| filter.count_amt(item_id))
 }
 
+/// The threshold a sensor applies to one filter rule's accepted amount:
+/// upstream's `FilterCount` branch (`LaserNodeBE.java:759-779`) reads
+/// `getFilterAmt` of the count entry as the required count and the card's
+/// `exact` flag to choose at-least vs exactly. When a `Count` rule is present
+/// its amount is the threshold and the explicit `CountFilter` contributes only
+/// its exactness; other rules keep the port's `/laserio countfilter` int,
+/// which carries both amount and exactness.
+pub fn sensor_threshold(explicit: Option<CountFilter>, rule: &ItemFilter) -> Option<CountFilter> {
+    match rule {
+        ItemFilter::Count { count, .. } => Some(CountFilter::new(
+            *count,
+            explicit.is_some_and(CountFilter::exact),
+        )),
+        _ => explicit,
+    }
+}
+
 /// One card's own settings: its filter list (with the allow/deny mode and the
 /// sensor and-mode), its insert count cap, its stock level, its sensor count
 /// threshold and its card-overclocker count. Upstream keeps every one of them
@@ -2865,6 +2882,39 @@ mod tests {
             stock_level(None, &basic, "minecraft:dirt"),
             None,
             "a basic entry carries no amount"
+        );
+    }
+
+    #[test]
+    fn a_count_entry_supplies_the_sensor_threshold_and_its_exact_flag() {
+        // Upstream LaserNodeBE.java:759-779 (sensor) reads getFilterAmt of the
+        // count entry as the threshold and the card's exact flag to choose
+        // at-least vs exactly. Without a count entry the port's own
+        // /laserio countfilter int still supplies the threshold.
+        let entry = ItemFilter::Count {
+            item: "minecraft:dirt".to_string(),
+            count: 10,
+        };
+        let at_least = sensor_threshold(None, &entry);
+        assert_eq!(at_least, Some(CountFilter::new(10, false)));
+        assert!(!at_least.is_some_and(|t| t.matches(5)));
+        assert!(at_least.is_some_and(|t| t.matches(10)));
+        assert!(at_least.is_some_and(|t| t.matches(12)));
+        let exact = sensor_threshold(Some(CountFilter::new(10, true)), &entry);
+        assert_eq!(exact, Some(CountFilter::new(10, true)));
+        assert!(exact.is_some_and(|t| t.matches(10)));
+        assert!(!exact.is_some_and(|t| t.matches(12)));
+        assert_eq!(
+            sensor_threshold(Some(CountFilter::new(20, false)), &entry),
+            Some(CountFilter::new(10, false)),
+            "the count entry supplies the amount"
+        );
+        let basic = ItemFilter::Item("minecraft:dirt".to_string());
+        assert_eq!(sensor_threshold(None, &basic), None);
+        assert_eq!(
+            sensor_threshold(Some(CountFilter::new(10, false)), &basic),
+            Some(CountFilter::new(10, false)),
+            "an explicit threshold still applies without a count entry"
         );
     }
 
